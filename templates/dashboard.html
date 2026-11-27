@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — CampusFix{% endblock %}
+
+{% block content %}
+<div class="card-header">
+  <div>
+    <h2>
+      {% if g.user['role'] == 'admin' %}Admin Operations Dashboard
+      {% elif g.user['role'] == 'technician' %}My Assigned Work Queue
+      {% else %}Campus Issues &amp; Voting{% endif %}
+    </h2>
+    <p style="color: var(--muted); font-size: 0.9rem;">{{ g.user['department'] }}</p>
+  </div>
+  {% if g.user['role'] in ('student', 'admin') %}
+    <a href="{{ url_for('ticket_new') }}" class="btn">+ Report New Issue</a>
+  {% endif %}
+</div>
+
+<div class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-label">Total Tickets</div>
+    <div class="stat-value">{{ stats['total'] }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Open / Assigned</div>
+    <div class="stat-value">{{ stats['open'] }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">In Progress</div>
+    <div class="stat-value">{{ stats['in_progress'] }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Resolved / Closed</div>
+    <div class="stat-value">{{ stats['resolved'] }}</div>
+  </div>
+  <div class="stat-card stat-overdue">
+    <div class="stat-label">Overdue</div>
+    <div class="stat-value">{{ stats['overdue'] }}</div>
+  </div>
+</div>
+
+<div class="card">
+  <form method="get" class="filter-bar">
+    <input class="form-control" type="text" name="q" value="{{ filters['q'] }}" placeholder="Search code, title, location..." />
+    <select class="form-control" name="status">
+      <option value="">All Statuses</option>
+      {% for st in ['Open', 'Assigned', 'In Progress', 'Resolved', 'Closed'] %}
+        <option value="{{ st }}" {% if filters['status'] == st %}selected{% endif %}>{{ st }}</option>
+      {% endfor %}
+    </select>
+    <select class="form-control" name="priority">
+      <option value="">All Priorities</option>
+      {% for p in ['High', 'Medium', 'Low'] %}
+        <option value="{{ p }}" {% if filters['priority'] == p %}selected{% endif %}>{{ p }}</option>
+      {% endfor %}
+    </select>
+    <select class="form-control" name="category">
+      <option value="">All Categories</option>
+      {% for c in categories %}
+        <option value="{{ c['id'] }}" {% if filters['category'] == c['id']|string %}selected{% endif %}>{{ c['name'] }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-secondary">Filter</button>
+    <a href="{{ url_for('dashboard') }}" class="btn btn-secondary">Reset</a>
+  </form>
+
+  {% if tickets %}
+  <div style="overflow-x: auto;">
+    <table>
+      <thead>
+        <tr>
+          <th>Code</th>
+          <th>Title &amp; Location</th>
+          <th>Category</th>
+          <th>Priority</th>
+          <th>Votes</th>
+          <th>Status</th>
+          <th>Assignee</th>
+          <th>Due Date</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in tickets %}
+        <tr>
+          <td><strong>{{ t['ticket_code'] }}</strong></td>
+          <td>
+            <a href="{{ url_for('ticket_detail', ticket_id=t['id']) }}"><strong>{{ t['title'] }}</strong></a>
+            <div style="font-size: 0.8rem; color: var(--muted);">{{ t['location'] }}</div>
+          </td>
+          <td>{{ t['category_name'] }}</td>
+          <td><span class="priority-{{ t['priority']|lower }}">{{ t['priority'] }}</span></td>
+          <td>
+            {% if g.user['role'] == 'student' and t['status'] != 'Closed' %}
+              <form method="post" action="{{ url_for('ticket_vote', ticket_id=t['id']) }}" style="display: inline;">
+                <button type="submit" class="btn btn-sm {% if t['user_voted'] %}btn-success{% else %}btn-secondary{% endif %}">
+                  ▲ {{ t['vote_count'] }}{% if t['user_voted'] %} Voted{% endif %}
+                </button>
+              </form>
+            {% else %}
+              ▲ {{ t['vote_count'] }}
+            {% endif %}
+          </td>
+          <td>
+            <span class="badge badge-{{ t['status']|lower|replace(' ', '-') }}">{{ t['status'] }}</span>
+          </td>
+          <td>{{ t['assignee_name'] or 'Unassigned' }}</td>
+          <td>
+            {% if t['due_date'] %}
+              {{ t['due_date'] }}
+              {% if t['due_date'] < today_str and t['status'] not in ('Resolved', 'Closed') %}
+                <div class="overdue-tag">OVERDUE</div>
+              {% endif %}
+            {% else %}
+              —
+            {% endif %}
+          </td>
+          <td>
+            <a href="{{ url_for('ticket_detail', ticket_id=t['id']) }}" class="btn btn-sm btn-secondary">View</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <p style="color: var(--muted); padding: 1rem 0;">No tickets match the current filter.</p>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Campus Users — CampusFix{% endblock %}
+
+{% block content %}
+<div class="card-header">
+  <h2>Campus User Directory</h2>
+  <a href="{{ url_for('dashboard') }}" class="btn btn-secondary btn-sm">Back to Dashboard</a>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <h3 style="margin-bottom: 0.85rem;">Registered Users</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Email</th>
+          <th>Role</th>
+          <th>Department</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in users %}
+        <tr>
+          <td><strong>{{ u['name'] }}</strong></td>
+          <td>{{ u['email'] }}</td>
+          <td><span class="badge badge-closed">{{ u['role']|capitalize }}</span></td>
+          <td>{{ u['department'] }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-bottom: 0.75rem;">Account Policy</h3>
+    <p style="font-size: 0.9rem; color: var(--muted); margin-bottom: 0.9rem;">
+      <strong>Admin</strong> and <strong>Technician</strong> accounts use fixed system credentials.
+      Students create their own accounts via the registration page.
+    </p>
+    <div class="demo-box" style="margin-top: 0;">
+      <strong>Fixed Staff Accounts:</strong><br />
+      Admin: <code>admin@bmsit.in</code> / <code>admin123</code><br />
+      Tech 1 (IT): <code>tech1@bmsit.in</code> / <code>tech123</code><br />
+      Tech 2 (Electrical): <code>tech2@bmsit.in</code> / <code>tech123</code>
+    </div>
+  </div>
+</div>
+{% endblock %}
