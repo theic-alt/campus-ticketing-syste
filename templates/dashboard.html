@@ -40,7 +40,18 @@
 </div>
 
 <div class="card">
+  {% if g.user['role'] == 'student' %}
+  <div style="display: flex; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap;">
+    <a href="{{ url_for('dashboard', tab='all') }}" class="btn btn-sm {% if tab == 'all' or not tab %}{% else %}btn-secondary{% endif %}">All Campus Issues</a>
+    <a href="{{ url_for('dashboard', tab='mine') }}" class="btn btn-sm {% if tab == 'mine' %}{% else %}btn-secondary{% endif %}">My Reported Issues</a>
+    <a href="{{ url_for('dashboard', tab='voted') }}" class="btn btn-sm {% if tab == 'voted' %}{% else %}btn-secondary{% endif %}">My Voted Issues</a>
+  </div>
+  {% endif %}
+
   <form method="get" class="filter-bar">
+    {% if g.user['role'] == 'student' and tab %}
+      <input type="hidden" name="tab" value="{{ tab }}" />
+    {% endif %}
     <input class="form-control" type="text" name="q" value="{{ filters['q'] }}" placeholder="Search code, title, location..." />
     <select class="form-control" name="status">
       <option value="">All Statuses</option>
@@ -86,6 +97,7 @@
           <td><strong>{{ t['ticket_code'] }}</strong></td>
           <td>
             <a href="{{ url_for('ticket_detail', ticket_id=t['id']) }}"><strong>{{ t['title'] }}</strong></a>
+            {% if t['image_filename'] %}<span title="Has photo attachment"> 📷</span>{% endif %}
             <div style="font-size: 0.8rem; color: var(--muted);">{{ t['location'] }}</div>
           </td>
           <td>{{ t['category_name'] }}</td>

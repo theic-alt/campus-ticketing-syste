@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Help &amp; SLAs — CampusFix{% endblock %}
+
+{% block content %}
+<div class="card-header">
+  <h2>Campus Helpdesk &amp; SLA Guidelines</h2>
+  <a href="{{ url_for('dashboard') }}" class="btn btn-secondary btn-sm">Back to Dashboard</a>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <h3 style="margin-bottom: 0.75rem;">Issue Categories &amp; Target SLAs</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Category</th>
+          <th>Target SLA</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for c in categories %}
+        <tr>
+          <td><strong>{{ c['name'] }}</strong></td>
+          <td>{{ c['sla_hours'] }} hours</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div>
+    <div class="card">
+      <h3 style="margin-bottom: 0.65rem;">Community Priority Voting</h3>
+      <p style="font-size: 0.9rem; color: var(--muted); margin-bottom: 0.6rem;">
+        Students can view all campus issues and vote once per non-closed ticket.
+      </p>
+      <ul style="padding-left: 1.2rem; font-size: 0.9rem;">
+        <li><strong>{{ vote_threshold }} votes</strong> automatically escalate any ticket to <strong>High</strong> priority.</li>
+        <li>Escalations are recorded in the ticket's Activity &amp; Audit Log.</li>
+        <li>Only Technicians and Admins can update work status or close tickets.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-bottom: 0.65rem;">BMSIT&amp;M Emergency Contacts</h3>
+      <p style="font-size: 0.9rem;">
+        <strong>Estate &amp; Maintenance Office:</strong> <code>admin@bmsit.in</code><br />
+        <strong>IT &amp; Network Support:</strong> <code>tech1@bmsit.in</code><br />
+        <strong>Electrical &amp; Plumbing:</strong> <code>tech2@bmsit.in</code><br />
+        <strong>JSON API Endpoint:</strong> <a href="{{ url_for('api_tickets') }}"><code>/api/tickets</code></a>
+      </p>
+    </div>
+  </div>
+</div>
+{% endblock %}

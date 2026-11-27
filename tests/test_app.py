@@ -1,4 +1,6 @@
+import io
 import os
+import shutil
 import tempfile
 import pytest
 
@@ -9,11 +11,13 @@ from app import create_app
 def client():
     db_fd, db_path = tempfile.mkstemp(suffix=".db")
     os.close(db_fd)
-    app = create_app({"TESTING": True, "DATABASE": db_path})
+    upload_dir = tempfile.mkdtemp(prefix="campus_uploads_")
+    app = create_app({"TESTING": True, "DATABASE": db_path, "UPLOAD_FOLDER": upload_dir})
     with app.test_client() as client:
         yield client
     if os.path.exists(db_path):
         os.remove(db_path)
+    shutil.rmtree(upload_dir, ignore_errors=True)
 
 
 def login(client, email, password):
@@ -242,3 +246,63 @@ def test_admin_users_directory_and_filter_dashboard(client):
     filtered = client.get("/dashboard?priority=High")
     assert b"CMP-1001" in filtered.data
     assert b"CMP-1004" not in filtered.data
+
+
+def test_ticket_photo_upload_and_invalid_extension(client):
+    login(client, "student@bmsit.in", "student123")
+
+    # Reject disallowed extension
+    bad = client.post(
+        "/tickets/new",
+        data={
+            "title": "Bad Upload",
+            "category_id": "1",
+            "location": "Lab 1",
+            "priority": "Low",
+            "description": "Testing invalid file.",
+            "photo": (io.BytesIO(b"not an image"), "malware.exe"),
+        },
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert b"Only PNG, JPG, JPEG, or WEBP" in bad.data
+
+    # Accept valid PNG upload
+    good = client.post(
+        "/tickets/new",
+        data={
+            "title": "Broken Chair Photo",
+            "category_id": "4",
+            "location": "Room 101",
+            "priority": "Low",
+            "description": "Leg is bent.",
+            "photo": (io.BytesIO(b"\x89PNG\r\n\x1a\nfake"), "chair.png"),
+        },
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert b"Broken Chair Photo" in good.data
+    assert b"chair.png" in good.data
+
+
+def test_student_dashboard_tabs_help_and_api_tickets(client):
+    login(client, "student@bmsit.in", "student123")
+    client.post("/tickets/3/vote", follow_redirects=True)
+
+    voted_tab = client.get("/dashboard?tab=voted")
+    assert b"CMP-1003" in voted_tab.data
+    assert b"CMP-1004" not in voted_tab.data
+
+    mine_tab = client.get("/dashboard?tab=mine")
+    assert b"CMP-1001" in mine_tab.data
+
+    help_resp = client.get("/help")
+    assert help_resp.status_code == 200
+    assert b"Parking &amp; Vehicles" in help_resp.data
+
+    api_resp = client.get("/api/tickets")
+    assert api_resp.status_code == 200
+    payload = api_resp.get_json()
+    assert payload["total"] >= 4
+    assert "status_counts" in payload
+    assert any(t["ticket_code"] == "CMP-1001" for t in payload["tickets"])
