@@ -18,6 +18,14 @@
       <h3 style="margin-bottom: 0.75rem;">Issue Details</h3>
       <p style="margin-bottom: 1rem; white-space: pre-line;">{{ ticket['description'] }}</p>
 
+      {% if ticket['image_filename'] %}
+      <div style="margin-bottom: 1rem;">
+        <img src="{{ url_for('static', filename='uploads/' + ticket['image_filename']) }}"
+             alt="Attached issue photo"
+             style="max-width: 100%; max-height: 360px; border-radius: 8px; border: 1px solid var(--border);" />
+      </div>
+      {% endif %}
+
       <table>
         <tr><th>Location</th><td>{{ ticket['location'] }}</td></tr>
         <tr><th>Category</th><td>{{ ticket['category_name'] }} (SLA: {{ ticket['sla_hours'] }}h)</td></tr>

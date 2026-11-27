@@ -74,6 +74,7 @@ def init_db(db_path: str = DEFAULT_DB_PATH, seed: bool = True) -> None:
             due_date TEXT,
             resolution_notes TEXT,
             rating INTEGER CHECK(rating IS NULL OR (rating BETWEEN 1 AND 5)),
+            image_filename TEXT,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             FOREIGN KEY (category_id) REFERENCES categories(id),
@@ -104,6 +105,11 @@ def init_db(db_path: str = DEFAULT_DB_PATH, seed: bool = True) -> None:
         );
         """
     )
+
+    # Safe migration for existing databases
+    cols = [r[1] for r in cur.execute("PRAGMA table_info(tickets)").fetchall()]
+    if "image_filename" not in cols:
+        cur.execute("ALTER TABLE tickets ADD COLUMN image_filename TEXT")
 
     if seed:
         cur.executemany(

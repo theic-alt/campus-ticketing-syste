@@ -3,10 +3,11 @@
 A lightweight **Software Engineering & Project Management (SEPM)** 5th-semester course project built with **Python (Flask)**, **SQLite**, and **HTML/CSS**.
 
 ## Features
-- **Role-Based Access Control (RBAC):** Student/Reporter, Admin (Maintenance Coordinator), and Technician.
-- **Full Ticket Lifecycle:** `Open` → `Assigned` → `In Progress` → `Resolved` → `Closed` (with Reopen & 1–5★ Rating).
-- **Dashboard & Filtering:** Role-scoped summary metrics (Total, Open/Assigned, In Progress, Resolved/Closed, Overdue) and search/filter by status, priority, and category.
-- **Audit Trail:** Every status change, assignment, and comment is recorded in `ticket_logs`.
+- **BMSIT&M Institutional Auth (`@bmsit.in`):** Fixed Admin & Technician credentials; student self-registration with `@bmsit.in` email and strong password validation.
+- **20 Campus Categories & Photo Upload:** Report issues across 20 categories with optional `.png`/`.jpg`/`.jpeg`/`.webp` photo attachments.
+- **Community Priority Voting:** Students view all campus issues (with *All Issues*, *My Reports*, and *My Votes* tabs) and vote; **3 votes** auto-escalates a ticket to **High** priority.
+- **Strict RBAC & Audit Trail:** Students cannot edit or close tickets; every action is logged in `ticket_logs`.
+- **Help & JSON API:** `/help` lists all 20 category SLAs; `/api/tickets` exposes a read-only JSON summary of campus tickets.
 
 ## Quick Start (Windows PowerShell)
 ```powershell

@@ -5,3 +5,5 @@ __pycache__/
 campus_tickets.db
 *.db
 .env
+static/uploads/*
+!static/uploads/.gitkeep

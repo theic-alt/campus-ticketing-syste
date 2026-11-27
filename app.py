@@ -1,5 +1,6 @@
 import os
 import re
+import uuid
 from datetime import datetime
 from functools import wraps
 from flask import (
@@ -7,6 +8,7 @@ from flask import (
     abort,
     flash,
     g,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -14,13 +16,20 @@ from flask import (
     url_for,
 )
 from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.utils import secure_filename
 
 from db import DEFAULT_DB_PATH, get_db_connection, init_db
 
 VALID_PRIORITIES = ("Low", "Medium", "High")
 VALID_ROLES = ("student", "admin", "technician")
 HIGH_PRIORITY_VOTE_THRESHOLD = 3
+ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "webp"}
 EMAIL_REGEX = re.compile(r"^[a-zA-Z0-9._%+-]+@bmsit\.in$")
+
+
+def is_allowed_image(filename: str) -> bool:
+    """Return True if filename has an allowed image extension."""
+    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_IMAGE_EXTENSIONS
 
 
 def is_valid_email(email: str) -> bool:
@@ -47,10 +56,13 @@ def create_app(test_config=None):
     app.config.from_mapping(
         SECRET_KEY=os.environ.get("SECRET_KEY", "dev-campus-ticketing-secret-key"),
         DATABASE=DEFAULT_DB_PATH,
+        UPLOAD_FOLDER=os.path.join(os.path.dirname(__file__), "static", "uploads"),
+        MAX_CONTENT_LENGTH=5 * 1024 * 1024,
     )
     if test_config:
         app.config.update(test_config)
 
+    os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
     init_db(app.config["DATABASE"], seed=True)
 
     def get_db():
@@ -180,6 +192,7 @@ def create_app(test_config=None):
         priority_filter = request.args.get("priority", "").strip()
         category_filter = request.args.get("category", "").strip()
         search_q = request.args.get("q", "").strip()
+        tab = request.args.get("tab", "all").strip()
 
         base_query = """
             SELECT t.*, c.name AS category_name,
@@ -198,6 +211,15 @@ def create_app(test_config=None):
         if g.user["role"] == "technician":
             conditions.append("t.assignee_id = ?")
             params.append(g.user["id"])
+        elif g.user["role"] == "student":
+            if tab == "mine":
+                conditions.append("t.reporter_id = ?")
+                params.append(g.user["id"])
+            elif tab == "voted":
+                conditions.append(
+                    "EXISTS(SELECT 1 FROM ticket_votes v WHERE v.ticket_id = t.id AND v.user_id = ?)"
+                )
+                params.append(g.user["id"])
 
         if status_filter:
             conditions.append("t.status = ?")
@@ -255,6 +277,7 @@ def create_app(test_config=None):
             categories=categories,
             technicians=technicians,
             today_str=today_str,
+            tab=tab,
             filters={
                 "status": status_filter,
                 "priority": priority_filter,
@@ -279,6 +302,16 @@ def create_app(test_config=None):
             if not title or not description or not location or priority not in VALID_PRIORITIES or not category_id:
                 flash("Please fill in all required fields.", "danger")
             else:
+                photo = request.files.get("photo")
+                image_filename = None
+                if photo and photo.filename:
+                    if not is_allowed_image(photo.filename):
+                        flash("Only PNG, JPG, JPEG, or WEBP images are allowed.", "danger")
+                        return render_template("ticket_new.html", categories=categories)
+                    safe_name = secure_filename(photo.filename)
+                    image_filename = f"{uuid.uuid4().hex[:8]}_{safe_name}"
+                    photo.save(os.path.join(app.config["UPLOAD_FOLDER"], image_filename))
+
                 now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 next_num = (
                     db.execute("SELECT COALESCE(MAX(id), 0) + 1001 FROM tickets").fetchone()[0]
@@ -288,8 +321,8 @@ def create_app(test_config=None):
                     """
                     INSERT INTO tickets (
                         ticket_code, title, description, location, priority,
-                        status, category_id, reporter_id, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, 'Open', ?, ?, ?, ?)
+                        status, category_id, reporter_id, image_filename, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, 'Open', ?, ?, ?, ?, ?)
                     """,
                     (
                         ticket_code,
@@ -299,6 +332,7 @@ def create_app(test_config=None):
                         priority,
                         int(category_id),
                         g.user["id"],
+                        image_filename,
                         now,
                         now,
                     ),
@@ -593,6 +627,43 @@ def create_app(test_config=None):
             "SELECT id, name, email, role, department, created_at FROM users ORDER BY role, name"
         ).fetchall()
         return render_template("admin_users.html", users=users)
+
+    @app.route("/help")
+    @login_required
+    def help_page():
+        db = get_db()
+        categories = db.execute("SELECT name, sla_hours FROM categories ORDER BY name").fetchall()
+        return render_template(
+            "help.html",
+            categories=categories,
+            vote_threshold=HIGH_PRIORITY_VOTE_THRESHOLD,
+        )
+
+    @app.route("/api/tickets")
+    def api_tickets():
+        db = get_db()
+        rows = db.execute(
+            """
+            SELECT t.ticket_code, t.title, t.location, t.priority, t.status,
+                   c.name AS category, t.created_at, t.updated_at,
+                   (SELECT COUNT(*) FROM ticket_votes v WHERE v.ticket_id = t.id) AS votes
+            FROM tickets t
+            JOIN categories c ON t.category_id = c.id
+            ORDER BY t.id DESC
+            """
+        ).fetchall()
+        tickets_list = [dict(r) for r in rows]
+        status_counts = {}
+        for item in tickets_list:
+            st = item["status"]
+            status_counts[st] = status_counts.get(st, 0) + 1
+        return jsonify(
+            {
+                "total": len(tickets_list),
+                "status_counts": status_counts,
+                "tickets": tickets_list,
+            }
+        )
 
     return app
 
