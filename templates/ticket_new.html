@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Report Issue — CampusFix{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 680px; margin: 0 auto;">
+  <div class="card-header">
+    <h2>Report a Campus Issue</h2>
+    <a href="{{ url_for('dashboard') }}" class="btn btn-secondary btn-sm">Back to Dashboard</a>
+  </div>
+
+  <form method="post">
+    <div class="form-group">
+      <label for="title">Issue Title *</label>
+      <input class="form-control" type="text" id="title" name="title" required placeholder="e.g., Projector not turning on in Room 302" />
+    </div>
+
+    <div class="form-group">
+      <label for="category_id">Category *</label>
+      <select class="form-control" id="category_id" name="category_id" required>
+        <option value="">-- Select Category --</option>
+        {% for c in categories %}
+          <option value="{{ c['id'] }}">{{ c['name'] }} (SLA: {{ c['sla_hours'] }}h)</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label for="location">Exact Location *</label>
+      <input class="form-control" type="text" id="location" name="location" required placeholder="e.g., Academic Block A - Room 302" />
+    </div>
+
+    <div class="form-group">
+      <label for="priority">Priority *</label>
+      <select class="form-control" id="priority" name="priority">
+        <option value="Low">Low — Minor inconvenience</option>
+        <option value="Medium" selected>Medium — Impacts normal activity</option>
+        <option value="High">High — Urgent / safety or class disruption</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label for="description">Detailed Description *</label>
+      <textarea class="form-control" id="description" name="description" rows="4" required placeholder="Describe what happened and since when..."></textarea>
+    </div>
+
+    <button type="submit" class="btn">Submit Ticket</button>
+  </form>
+</div>
+{% endblock %}

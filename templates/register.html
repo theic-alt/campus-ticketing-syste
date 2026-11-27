@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Register — CampusFix{% endblock %}
+
+{% block content %}
+<div class="card auth-box">
+  <h2 style="margin-bottom: 0.35rem;">Student Registration</h2>
+  <p style="color: var(--muted); font-size: 0.9rem; margin-bottom: 1.1rem;">
+    Create an account to report and track campus maintenance issues.
+  </p>
+
+  <form method="post">
+    <div class="form-group">
+      <label for="name">Full Name</label>
+      <input class="form-control" type="text" id="name" name="name" required placeholder="Aarav Mehta" />
+    </div>
+    <div class="form-group">
+      <label for="email">College Email (@bmsit.in)</label>
+      <input class="form-control" type="email" id="email" name="email" required placeholder="aarav@bmsit.in" />
+      <small style="color: var(--muted); font-size: 0.8rem;">
+        Must be a valid <code>@bmsit.in</code> email address.
+      </small>
+    </div>
+    <div class="form-group">
+      <label for="department">Department / Hostel</label>
+      <input class="form-control" type="text" id="department" name="department" placeholder="Computer Science (5th Sem)" />
+    </div>
+    <div class="form-group">
+      <label for="password">Password</label>
+      <input class="form-control" type="password" id="password" name="password" minlength="8" required />
+      <small style="color: var(--muted); font-size: 0.8rem;">
+        Must be at least 8 characters with 1 uppercase letter, 1 lowercase letter, and 1 number.
+      </small>
+    </div>
+    <button type="submit" class="btn" style="width: 100%;">Create Account</button>
+  </form>
+
+  <p style="margin-top: 1rem; font-size: 0.88rem; text-align: center;">
+    Already registered? <a href="{{ url_for('login') }}">Sign in</a>
+  </p>
+</div>
+{% endblock %}

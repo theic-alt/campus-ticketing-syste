@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}{{ ticket['ticket_code'] }} — CampusFix{% endblock %}
+
+{% block content %}
+<div class="card-header">
+  <div>
+    <h2>{{ ticket['ticket_code'] }}: {{ ticket['title'] }}</h2>
+    <p style="color: var(--muted); font-size: 0.9rem;">
+      Reported by {{ ticket['reporter_name'] }} on {{ ticket['created_at'] }}
+    </p>
+  </div>
+  <a href="{{ url_for('dashboard') }}" class="btn btn-secondary btn-sm">Back to Dashboard</a>
+</div>
+
+<div class="grid-2">
+  <div>
+    <div class="card">
+      <h3 style="margin-bottom: 0.75rem;">Issue Details</h3>
+      <p style="margin-bottom: 1rem; white-space: pre-line;">{{ ticket['description'] }}</p>
+
+      <table>
+        <tr><th>Location</th><td>{{ ticket['location'] }}</td></tr>
+        <tr><th>Category</th><td>{{ ticket['category_name'] }} (SLA: {{ ticket['sla_hours'] }}h)</td></tr>
+        <tr><th>Priority</th><td><span class="priority-{{ ticket['priority']|lower }}">{{ ticket['priority'] }}</span></td></tr>
+        <tr><th>Student Votes</th><td><strong>{{ vote_count }}</strong> (auto-escalates to High at {{ vote_threshold }} votes)</td></tr>
+        <tr>
+          <th>Status</th>
+          <td><span class="badge badge-{{ ticket['status']|lower|replace(' ', '-') }}">{{ ticket['status'] }}</span></td>
+        </tr>
+        <tr><th>Assigned Technician</th><td>{{ ticket['assignee_name'] or 'Not assigned yet' }}</td></tr>
+        <tr><th>Due Date</th><td>{{ ticket['due_date'] or '—' }}</td></tr>
+        {% if ticket['resolution_notes'] %}
+        <tr><th>Resolution Notes</th><td>{{ ticket['resolution_notes'] }}</td></tr>
+        {% endif %}
+        {% if ticket['rating'] %}
+        <tr><th>Reporter Rating</th><td>{{ ticket['rating'] }} / 5 ★</td></tr>
+        {% endif %}
+      </table>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-bottom: 0.9rem;">Activity &amp; Audit Log</h3>
+      {% for log in logs %}
+      <div class="timeline-item">
+        <strong>{{ log['action'] }}</strong>
+        {% if log['new_status'] %}
+          <span class="badge badge-{{ log['new_status']|lower|replace(' ', '-') }}">{{ log['new_status'] }}</span>
+        {% endif %}
+        <div class="timeline-meta">
+          by {{ log['actor_name'] }} ({{ log['actor_role'] }}) • {{ log['created_at'] }}
+        </div>
+        {% if log['comment'] %}
+          <p style="font-size: 0.9rem; margin-top: 0.25rem;">{{ log['comment'] }}</p>
+        {% endif %}
+      </div>
+      {% endfor %}
+
+      <form method="post" action="{{ url_for('ticket_comment', ticket_id=ticket['id']) }}" style="margin-top: 1rem;">
+        <div class="form-group">
+          <label for="comment">Add Comment</label>
+          <textarea class="form-control" id="comment" name="comment" rows="2" required placeholder="Write an update or question..."></textarea>
+        </div>
+        <button type="submit" class="btn btn-secondary btn-sm">Post Comment</button>
+      </form>
+    </div>
+  </div>
+
+  <div>
+    {% if g.user['role'] == 'admin' and ticket['status'] != 'Closed' %}
+    <div class="card">
+      <h3 style="margin-bottom: 0.75rem;">Assign Technician</h3>
+      <form method="post" action="{{ url_for('ticket_assign', ticket_id=ticket['id']) }}">
+        <div class="form-group">
+          <label for="assignee_id">Technician</label>
+          <select class="form-control" id="assignee_id" name="assignee_id" required>
+            <option value="">-- Select Technician --</option>
+            {% for tech in technicians %}
+              <option value="{{ tech['id'] }}" {% if ticket['assignee_id'] == tech['id'] %}selected{% endif %}>
+                {{ tech['name'] }} ({{ tech['department'] }})
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="due_date">Target Due Date</label>
+          <input class="form-control" type="date" id="due_date" name="due_date" value="{{ ticket['due_date'] or '' }}" />
+        </div>
+        <button type="submit" class="btn" style="width: 100%;">Assign Ticket</button>
+      </form>
+    </div>
+    {% endif %}
+
+    {% if g.user['role'] in ('technician', 'admin') and ticket['status'] in ('Assigned', 'In Progress', 'Open') %}
+    <div class="card">
+      <h3 style="margin-bottom: 0.75rem;">Update Work Status</h3>
+      <form method="post" action="{{ url_for('ticket_status', ticket_id=ticket['id']) }}">
+        <div class="form-group">
+          <label for="new_status">Next Status</label>
+          <select class="form-control" id="new_status" name="new_status">
+            {% if ticket['status'] in ('Open', 'Assigned') %}
+              <option value="In Progress">In Progress</option>
+            {% endif %}
+            <option value="Resolved">Resolved</option>
+            {% if g.user['role'] == 'admin' %}
+              <option value="Closed">Closed</option>
+            {% endif %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="notes">Work / Resolution Notes</label>
+          <textarea class="form-control" id="notes" name="notes" rows="3" placeholder="Details of fix or current progress..."></textarea>
+        </div>
+        <button type="submit" class="btn btn-success" style="width: 100%;">Update Status</button>
+      </form>
+    </div>
+    {% endif %}
+
+    {% if g.user['role'] == 'student' and ticket['status'] != 'Closed' %}
+    <div class="card">
+      <h3 style="margin-bottom: 0.65rem;">Priority Vote</h3>
+      <p style="font-size: 0.88rem; color: var(--muted); margin-bottom: 0.9rem;">
+        Vote on this issue to help prioritize it. Reaching <strong>{{ vote_threshold }} votes</strong> automatically escalates it to <strong>High</strong> priority.
+      </p>
+      <form method="post" action="{{ url_for('ticket_vote', ticket_id=ticket['id']) }}">
+        <button type="submit" class="btn {% if user_voted %}btn-success{% endif %}" style="width: 100%;">
+          {% if user_voted %}▲ Voted ({{ vote_count }}) — Click to Remove{% else %}▲ Vote High Priority ({{ vote_count }}){% endif %}
+        </button>
+      </form>
+    </div>
+    {% endif %}
+
+    {% if g.user['role'] == 'admin' and ticket['status'] == 'Resolved' %}
+    <div class="card">
+      <h3 style="margin-bottom: 0.75rem;">Confirm Resolution</h3>
+      <form method="post" action="{{ url_for('ticket_status', ticket_id=ticket['id']) }}" style="margin-bottom: 0.75rem;">
+        <input type="hidden" name="new_status" value="Closed" />
+        <div class="form-group">
+          <label for="rating">Rate Service (1–5)</label>
+          <select class="form-control" id="rating" name="rating">
+            <option value="5">5 — Excellent</option>
+            <option value="4">4 — Good</option>
+            <option value="3">3 — Average</option>
+            <option value="2">2 — Poor</option>
+            <option value="1">1 — Very Poor</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="close_notes">Feedback (optional)</label>
+          <input class="form-control" type="text" id="close_notes" name="notes" placeholder="Issue fixed!" />
+        </div>
+        <button type="submit" class="btn btn-success" style="width: 100%;">Confirm &amp; Close Ticket</button>
+      </form>
+
+      <form method="post" action="{{ url_for('ticket_status', ticket_id=ticket['id']) }}">
+        <input type="hidden" name="new_status" value="Open" />
+        <input type="hidden" name="notes" value="Issue still persists; reopened by reporter." />
+        <button type="submit" class="btn btn-danger" style="width: 100%;">Not Fixed — Reopen Ticket</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
