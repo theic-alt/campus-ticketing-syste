@@ -15,7 +15,11 @@
       {% if g.user['role'] in ('student', 'admin') %}
         <a href="{{ url_for('ticket_new') }}">+ Report Issue</a>
       {% endif %}
+      {% if g.user['role'] == 'student' %}
+        <a href="{{ url_for('activity') }}">My Activity</a>
+      {% endif %}
       {% if g.user['role'] == 'admin' %}
+        <a href="{{ url_for('analytics') }}">Analytics</a>
         <a href="{{ url_for('admin_users') }}">Manage Users</a>
       {% endif %}
       <a href="{{ url_for('help_page') }}">Help &amp; SLAs</a>
