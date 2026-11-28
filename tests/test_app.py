@@ -306,3 +306,199 @@ def test_student_dashboard_tabs_help_and_api_tickets(client):
     assert payload["total"] >= 4
     assert "status_counts" in payload
     assert any(t["ticket_code"] == "CMP-1001" for t in payload["tickets"])
+
+
+# ---------------------------------------------------------------------------
+# Analytics (/analytics) and activity feed (/activity)
+# ---------------------------------------------------------------------------
+def _close_ticket(client, ticket_id, rating, assignee_id=2):
+    """Admin assigns, then closes a ticket with a star rating."""
+    login(client, "admin@bmsit.in", "admin123")
+    client.post(
+        f"/tickets/{ticket_id}/assign",
+        data={"assignee_id": str(assignee_id), "due_date": ""},
+        follow_redirects=True,
+    )
+    client.post(
+        f"/tickets/{ticket_id}/status",
+        data={"new_status": "Closed", "rating": str(rating), "notes": "Done."},
+        follow_redirects=True,
+    )
+    logout(client)
+
+
+def test_analytics_requires_admin(client):
+    # Anonymous -> redirected to login
+    anon = client.get("/analytics", follow_redirects=False)
+    assert anon.status_code == 302
+    assert "/login" in anon.headers["Location"]
+
+    # Student and technician -> 403
+    login(client, "student@bmsit.in", "student123")
+    assert client.get("/analytics").status_code == 403
+    logout(client)
+    login(client, "tech1@bmsit.in", "tech123")
+    assert client.get("/analytics").status_code == 403
+    logout(client)
+
+    # Admin -> 200
+    login(client, "admin@bmsit.in", "admin123")
+    assert client.get("/analytics").status_code == 200
+
+
+def test_analytics_counts_by_category_and_status(client):
+    login(client, "admin@bmsit.in", "admin123")
+    resp = client.get("/analytics")
+    html = resp.data.decode()
+    assert "Tickets by Category" in html
+    assert "IT &amp; Network" in html
+    assert "Electrical" in html
+    # Seed data: 4 tickets total (Open 1, Assigned 1, In Progress 1, Resolved 1)
+    assert "Total Tickets" in html
+
+    from db import get_ticket_counts_by_category, get_ticket_counts_by_status
+    import sqlite3
+
+    # Verify query helpers directly against the app's DB
+    db_path = client.application.config["DATABASE"]
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    cats = {r["category"]: r["ticket_count"] for r in get_ticket_counts_by_category(conn)}
+    statuses = {r["status"]: r["ticket_count"] for r in get_ticket_counts_by_status(conn)}
+    conn.close()
+    assert cats["IT & Network"] == 2
+    assert cats["Electrical"] == 1
+    assert cats["Plumbing"] == 1
+    assert statuses == {
+        "Open": 1,
+        "Assigned": 1,
+        "In Progress": 1,
+        "Resolved": 1,
+        "Closed": 0,
+    }
+
+
+def test_analytics_top_voted_issues(client):
+    # No votes yet
+    login(client, "admin@bmsit.in", "admin123")
+    assert b"No votes have been cast yet." in client.get("/analytics").data
+    logout(client)
+
+    # Student votes on ticket 3 (CMP-1003)
+    login(client, "student@bmsit.in", "student123")
+    client.post("/tickets/3/vote", follow_redirects=True)
+    logout(client)
+
+    login(client, "admin@bmsit.in", "admin123")
+    html = client.get("/analytics").data.decode()
+    assert "Top-Voted Issues" in html
+    assert "CMP-1003" in html
+    assert "No votes have been cast yet." not in html
+
+
+def test_analytics_average_technician_ratings(client):
+    # Before any closed tickets: technicians listed with no ratings
+    login(client, "admin@bmsit.in", "admin123")
+    before = client.get("/analytics").data
+    assert b"No ratings yet" in before
+    logout(client)
+
+    # Tech 1 (id 2) closes tickets rated 5 and 3 -> average 4.00
+    _close_ticket(client, 1, rating=5, assignee_id=2)
+    _close_ticket(client, 2, rating=3, assignee_id=2)
+    # Tech 2 (id 3) closes ticket rated 2 -> average 2.00
+    _close_ticket(client, 4, rating=2, assignee_id=3)
+
+    login(client, "admin@bmsit.in", "admin123")
+    html = client.get("/analytics").data.decode()
+    assert "Rajesh Kumar" in html
+    assert "4.00 / 5" in html
+    assert "2.00 / 5" in html
+
+    from db import get_technician_ratings
+    import sqlite3
+
+    conn = sqlite3.connect(client.application.config["DATABASE"])
+    conn.row_factory = sqlite3.Row
+    ratings = {r["name"]: (r["avg_rating"], r["rated_count"]) for r in get_technician_ratings(conn)}
+    conn.close()
+    assert ratings["Rajesh Kumar"] == (4.0, 2)
+    assert ratings["Vikram Patel"] == (2.0, 1)
+
+
+def test_analytics_ratings_ignore_unclosed_tickets(client):
+    # A rating on a ticket that is not Closed must not be counted.
+    import sqlite3
+    from db import get_technician_ratings
+
+    conn = sqlite3.connect(client.application.config["DATABASE"])
+    conn.row_factory = sqlite3.Row
+    conn.execute("UPDATE tickets SET rating = 5 WHERE id = 1")  # In Progress, tech 2 (id=2)
+    conn.commit()
+    ratings = {r["name"]: r["avg_rating"] for r in get_technician_ratings(conn)}
+    conn.close()
+    assert ratings["Rajesh Kumar"] is None
+
+
+def test_activity_requires_student_login(client):
+    anon = client.get("/activity", follow_redirects=False)
+    assert anon.status_code == 302
+    assert "/login" in anon.headers["Location"]
+
+    login(client, "admin@bmsit.in", "admin123")
+    assert client.get("/activity").status_code == 403
+    logout(client)
+
+    login(client, "student@bmsit.in", "student123")
+    resp = client.get("/activity")
+    assert resp.status_code == 200
+    assert b"My Activity Feed" in resp.data
+
+
+def test_activity_feed_shows_reported_tickets_logs(client):
+    # Seed student (id 4) reported all 4 seeded tickets -> sees their logs
+    login(client, "student@bmsit.in", "student123")
+    html = client.get("/activity").data.decode()
+    assert "CMP-1001" in html
+    assert "CMP-1004" in html
+    assert "Ticket Resolved" in html
+    assert "Reported by you" in html
+
+
+def test_activity_feed_includes_voted_and_excludes_unrelated_tickets(client):
+    # New student reports nothing and votes on nothing -> empty feed
+    client.post(
+        "/register",
+        data={
+            "name": "Priya Nair",
+            "email": "priya@bmsit.in",
+            "department": "IT 5th Sem",
+            "password": "Password123",
+        },
+        follow_redirects=True,
+    )
+    login(client, "priya@bmsit.in", "Password123")
+    empty = client.get("/activity").data.decode()
+    assert "No activity yet" in empty
+    assert "CMP-1003" not in empty
+
+    # Vote on ticket 3 -> its logs appear, other tickets still excluded
+    client.post("/tickets/3/vote", follow_redirects=True)
+    voted = client.get("/activity").data.decode()
+    assert "CMP-1003" in voted
+    assert "Voted" in voted
+    assert "CMP-1001" not in voted
+    assert "No activity yet" not in voted
+
+
+def test_activity_feed_shows_newest_first(client):
+    login(client, "student@bmsit.in", "student123")
+    client.post(
+        "/tickets/3/comment",
+        data={"comment": "Any update on the sparking regulator?"},
+        follow_redirects=True,
+    )
+    html = client.get("/activity").data.decode()
+    assert "Any update on the sparking regulator?" in html
+    # The brand-new comment is the most recent log, so it renders first.
+    assert html.index("Any update on the sparking regulator?") < html.index("Initial report submitted.")
