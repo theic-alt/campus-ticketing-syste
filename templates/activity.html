@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}My Activity — CampusFix{% endblock %}
+
+{% block content %}
+<div class="card-header">
+  <h2>My Activity Feed</h2>
+  <a href="{{ url_for('dashboard') }}" class="btn btn-secondary btn-sm">Back to Dashboard</a>
+</div>
+
+<div class="card">
+  <p style="font-size: 0.9rem; color: var(--muted); margin-bottom: 1rem;">
+    Recent updates on tickets you reported or voted on.
+  </p>
+  {% if entries %}
+    {% for e in entries %}
+    <div class="timeline-item">
+      <div>
+        <strong>{{ e['action'] }}</strong> on
+        <a href="{{ url_for('ticket_detail', ticket_id=e['ticket_id']) }}">{{ e['ticket_code'] }}</a>
+        — {{ e['title'] }}
+        <span class="badge badge-closed">{{ 'Reported by you' if e['is_reporter'] else 'Voted' }}</span>
+      </div>
+      {% if e['old_status'] != e['new_status'] and e['new_status'] %}
+      <div style="font-size: 0.85rem;">
+        Status: {{ e['old_status'] or '—' }} &rarr; {{ e['new_status'] }}
+      </div>
+      {% endif %}
+      {% if e['comment'] %}
+      <div style="font-size: 0.9rem;">{{ e['comment'] }}</div>
+      {% endif %}
+      <div class="timeline-meta">
+        {{ e['actor_name'] }} ({{ e['actor_role']|capitalize }}) &middot; {{ e['created_at'] }}
+      </div>
+    </div>
+    {% endfor %}
+  {% else %}
+    <p style="color: var(--muted);">No activity yet. Report an issue or vote on one to see updates here.</p>
+  {% endif %}
+</div>
+{% endblock %}

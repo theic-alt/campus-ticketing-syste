@@ -18,7 +18,16 @@ from flask import (
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
-from db import DEFAULT_DB_PATH, get_db_connection, init_db
+from db import (
+    DEFAULT_DB_PATH,
+    get_db_connection,
+    get_student_activity,
+    get_technician_ratings,
+    get_ticket_counts_by_category,
+    get_ticket_counts_by_status,
+    get_top_voted_tickets,
+    init_db,
+)
 
 VALID_PRIORITIES = ("Low", "Medium", "High")
 VALID_ROLES = ("student", "admin", "technician")
@@ -627,6 +636,28 @@ def create_app(test_config=None):
             "SELECT id, name, email, role, department, created_at FROM users ORDER BY role, name"
         ).fetchall()
         return render_template("admin_users.html", users=users)
+
+    @app.route("/analytics")
+    @role_required("admin")
+    def analytics():
+        db = get_db()
+        by_category = get_ticket_counts_by_category(db)
+        by_status = get_ticket_counts_by_status(db)
+        return render_template(
+            "analytics.html",
+            by_category=by_category,
+            by_status=by_status,
+            top_voted=get_top_voted_tickets(db, limit=5),
+            tech_ratings=get_technician_ratings(db),
+            total_tickets=sum(r["ticket_count"] for r in by_status),
+            max_category_count=max([r["ticket_count"] for r in by_category] or [1]) or 1,
+        )
+
+    @app.route("/activity")
+    @role_required("student")
+    def activity():
+        entries = get_student_activity(get_db(), g.user["id"], limit=50)
+        return render_template("activity.html", entries=entries)
 
     @app.route("/help")
     @login_required

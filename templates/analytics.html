@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Analytics — CampusFix{% endblock %}
+
+{% block content %}
+<div class="card-header">
+  <h2>Ticket Analytics</h2>
+  <a href="{{ url_for('dashboard') }}" class="btn btn-secondary btn-sm">Back to Dashboard</a>
+</div>
+
+<div class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-label">Total Tickets</div>
+    <div class="stat-value">{{ total_tickets }}</div>
+  </div>
+  {% for s in by_status %}
+  <div class="stat-card">
+    <div class="stat-label">{{ s['status'] }}</div>
+    <div class="stat-value">{{ s['ticket_count'] }}</div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <h3 style="margin-bottom: 0.85rem;">Tickets by Category</h3>
+    <table>
+      <thead>
+        <tr><th>Category</th><th>Tickets</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for c in by_category %}
+        <tr>
+          <td>{{ c['category'] }}</td>
+          <td>{{ c['ticket_count'] }}</td>
+          <td style="width: 40%;">
+            <div style="background: #3b82f6; height: 10px; border-radius: 5px; width: {{ (c['ticket_count'] / max_category_count * 100)|round(0) }}%;"></div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div>
+    <div class="card" style="margin-bottom: 1rem;">
+      <h3 style="margin-bottom: 0.85rem;">Top-Voted Issues</h3>
+      {% if top_voted %}
+      <table>
+        <thead>
+          <tr><th>Ticket</th><th>Title</th><th>Status</th><th>Votes</th></tr>
+        </thead>
+        <tbody>
+          {% for t in top_voted %}
+          <tr>
+            <td><a href="{{ url_for('ticket_detail', ticket_id=t['id']) }}">{{ t['ticket_code'] }}</a></td>
+            <td>{{ t['title'] }}<br /><small style="color: var(--muted);">{{ t['category_name'] }}</small></td>
+            <td><span class="badge badge-{{ t['status']|lower|replace(' ', '-') }}">{{ t['status'] }}</span></td>
+            <td><strong>{{ t['vote_count'] }}</strong></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p style="color: var(--muted);">No votes have been cast yet.</p>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <h3 style="margin-bottom: 0.85rem;">Technician Ratings</h3>
+      <p style="font-size: 0.85rem; color: var(--muted); margin-bottom: 0.75rem;">
+        Average star rating from closed tickets.
+      </p>
+      <table>
+        <thead>
+          <tr><th>Technician</th><th>Department</th><th>Avg. Rating</th><th>Rated Tickets</th></tr>
+        </thead>
+        <tbody>
+          {% for t in tech_ratings %}
+          <tr>
+            <td><strong>{{ t['name'] }}</strong></td>
+            <td>{{ t['department'] }}</td>
+            <td>
+              {% if t['avg_rating'] is not none %}
+                {{ '%.2f'|format(t['avg_rating']) }} / 5 &#9733;
+              {% else %}
+                <span style="color: var(--muted);">No ratings yet</span>
+              {% endif %}
+            </td>
+            <td>{{ t['rated_count'] }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
