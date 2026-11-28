@@ -266,3 +266,93 @@ def _seed_data(cur: sqlite3.Cursor) -> None:
         """,
         sample_logs,
     )
+
+
+# ---------------------------------------------------------------------------
+# Analytics & activity queries
+# ---------------------------------------------------------------------------
+TICKET_STATUSES = ("Open", "Assigned", "In Progress", "Resolved", "Closed")
+
+
+def get_ticket_counts_by_category(conn: sqlite3.Connection) -> list:
+    """Ticket count per category (including categories with zero tickets)."""
+    return conn.execute(
+        """
+        SELECT c.name AS category, COUNT(t.id) AS ticket_count
+        FROM categories c
+        LEFT JOIN tickets t ON t.category_id = c.id
+        GROUP BY c.id
+        ORDER BY ticket_count DESC, c.name ASC
+        """
+    ).fetchall()
+
+
+def get_ticket_counts_by_status(conn: sqlite3.Connection) -> list:
+    """Ticket count per status, in workflow order, including zero counts."""
+    rows = conn.execute(
+        "SELECT status, COUNT(*) AS ticket_count FROM tickets GROUP BY status"
+    ).fetchall()
+    counts = {r["status"]: r["ticket_count"] for r in rows}
+    return [{"status": s, "ticket_count": counts.get(s, 0)} for s in TICKET_STATUSES]
+
+
+def get_top_voted_tickets(conn: sqlite3.Connection, limit: int = 5) -> list:
+    """Tickets with at least one vote, ordered by vote count (highest first)."""
+    return conn.execute(
+        """
+        SELECT t.id, t.ticket_code, t.title, t.status, t.priority,
+               c.name AS category_name,
+               COUNT(v.user_id) AS vote_count
+        FROM tickets t
+        JOIN categories c ON t.category_id = c.id
+        JOIN ticket_votes v ON v.ticket_id = t.id
+        GROUP BY t.id
+        ORDER BY vote_count DESC, t.updated_at DESC, t.id ASC
+        LIMIT ?
+        """,
+        (limit,),
+    ).fetchall()
+
+
+def get_technician_ratings(conn: sqlite3.Connection) -> list:
+    """Average star rating (and rated-ticket count) per technician.
+
+    Only Closed tickets that actually carry a rating are counted.
+    Technicians with no rated closed tickets are listed with avg_rating = NULL.
+    """
+    return conn.execute(
+        """
+        SELECT u.id, u.name, u.department,
+               ROUND(AVG(t.rating), 2) AS avg_rating,
+               COUNT(t.id) AS rated_count
+        FROM users u
+        LEFT JOIN tickets t
+               ON t.assignee_id = u.id
+              AND t.status = 'Closed'
+              AND t.rating IS NOT NULL
+        WHERE u.role = 'technician'
+        GROUP BY u.id
+        ORDER BY (avg_rating IS NULL), avg_rating DESC, u.name ASC
+        """
+    ).fetchall()
+
+
+def get_student_activity(conn: sqlite3.Connection, user_id: int, limit: int = 50) -> list:
+    """Most recent ticket_logs for tickets the user reported or voted on."""
+    return conn.execute(
+        """
+        SELECT l.id, l.action, l.old_status, l.new_status, l.comment, l.created_at,
+               t.id AS ticket_id, t.ticket_code, t.title,
+               u.name AS actor_name, u.role AS actor_role,
+               (t.reporter_id = ?) AS is_reporter
+        FROM ticket_logs l
+        JOIN tickets t ON l.ticket_id = t.id
+        JOIN users u ON l.actor_id = u.id
+        WHERE t.reporter_id = ?
+           OR EXISTS (SELECT 1 FROM ticket_votes v
+                      WHERE v.ticket_id = t.id AND v.user_id = ?)
+        ORDER BY l.created_at DESC, l.id DESC
+        LIMIT ?
+        """,
+        (user_id, user_id, user_id, limit),
+    ).fetchall()
