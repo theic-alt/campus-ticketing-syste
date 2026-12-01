@@ -1,9 +1,12 @@
+import csv
+import io
 import os
 import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import wraps
 from flask import (
+    make_response,
     Flask,
     abort,
     flash,
@@ -63,9 +66,11 @@ def create_app(test_config=None):
     """Application factory for the Campus Issue & Maintenance Ticketing System."""
     app = Flask(__name__)
     app.config.from_mapping(
-        SECRET_KEY=os.environ.get("SECRET_KEY", "dev-campus-ticketing-secret-key"),
+        SECRET_KEY=os.environ.get(
+            "SECRET_KEY", "dev-campus-ticketing-secret-key"),
         DATABASE=DEFAULT_DB_PATH,
-        UPLOAD_FOLDER=os.path.join(os.path.dirname(__file__), "static", "uploads"),
+        UPLOAD_FOLDER=os.path.join(
+            os.path.dirname(__file__), "static", "uploads"),
         MAX_CONTENT_LENGTH=5 * 1024 * 1024,
     )
     if test_config:
@@ -159,11 +164,13 @@ def create_app(test_config=None):
         if request.method == "POST":
             name = request.form.get("name", "").strip()
             email = request.form.get("email", "").strip().lower()
-            department = request.form.get("department", "").strip() or "General"
+            department = request.form.get(
+                "department", "").strip() or "General"
             password = request.form.get("password", "")
 
             if not name or not is_valid_email(email):
-                flash("Please enter your full name and a valid @bmsit.in college email address.", "danger")
+                flash(
+                    "Please enter your full name and a valid @bmsit.in college email address.", "danger")
             elif (pw_error := validate_password(password)) is not None:
                 flash(pw_error, "danger")
             else:
@@ -180,7 +187,8 @@ def create_app(test_config=None):
                         INSERT INTO users (name, email, password_hash, role, department, created_at)
                         VALUES (?, ?, ?, 'student', ?, ?)
                         """,
-                        (name, email, generate_password_hash(password), department, now),
+                        (name, email, generate_password_hash(
+                            password), department, now),
                     )
                     db.commit()
                     flash("Registration successful! Please sign in.", "success")
@@ -240,11 +248,13 @@ def create_app(test_config=None):
             conditions.append("t.category_id = ?")
             params.append(int(category_filter))
         if search_q:
-            conditions.append("(t.title LIKE ? OR t.ticket_code LIKE ? OR t.location LIKE ?)")
+            conditions.append(
+                "(t.title LIKE ? OR t.ticket_code LIKE ? OR t.location LIKE ?)")
             like_q = f"%{search_q}%"
             params.extend([like_q, like_q, like_q])
 
-        where_clause = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+        where_clause = (" WHERE " + " AND ".join(conditions)
+                        ) if conditions else ""
         tickets = db.execute(
             base_query + where_clause + " ORDER BY t.updated_at DESC", params
         ).fetchall()
@@ -259,6 +269,7 @@ def create_app(test_config=None):
         all_scoped = db.execute(
             f"SELECT status, due_date FROM tickets {scope_cond}", scope_params
         ).fetchall()
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         today_str = datetime.now().strftime("%Y-%m-%d")
         stats = {
             "total": len(all_scoped),
@@ -269,12 +280,13 @@ def create_app(test_config=None):
                 1
                 for t in all_scoped
                 if t["due_date"]
-                and t["due_date"] < today_str
+                and t["due_date"] < now_str
                 and t["status"] not in ("Resolved", "Closed")
             ),
         }
 
-        categories = db.execute("SELECT id, name FROM categories ORDER BY name").fetchall()
+        categories = db.execute(
+            "SELECT id, name FROM categories ORDER BY name").fetchall()
         technicians = db.execute(
             "SELECT id, name, department FROM users WHERE role = 'technician' ORDER BY name"
         ).fetchall()
@@ -286,6 +298,7 @@ def create_app(test_config=None):
             categories=categories,
             technicians=technicians,
             today_str=today_str,
+            now_str=now_str,
             tab=tab,
             filters={
                 "status": status_filter,
@@ -295,11 +308,90 @@ def create_app(test_config=None):
             },
         )
 
+    @app.route("/admin/tickets/export")
+    @login_required
+    @role_required("admin")
+    def export_tickets():
+        db = get_db()
+
+        status_filter = request.args.get("status", "").strip()
+        priority_filter = request.args.get("priority", "").strip()
+        category_filter = request.args.get("category", "").strip()
+        search_q = request.args.get("q", "").strip()
+
+        query = """
+            SELECT t.ticket_code, t.title, t.description, t.location,
+                   t.priority, t.status, c.name AS category_name,
+                   r.name AS reporter_name, a.name AS assignee_name,
+                   t.due_date, t.created_at, t.updated_at
+            FROM tickets t
+            JOIN categories c ON t.category_id = c.id
+            JOIN users r ON t.reporter_id = r.id
+            LEFT JOIN users a ON t.assignee_id = a.id
+        """
+
+        conditions = []
+        params = []
+
+        if status_filter:
+            conditions.append("t.status = ?")
+            params.append(status_filter)
+
+        if priority_filter:
+            conditions.append("t.priority = ?")
+            params.append(priority_filter)
+
+        if category_filter:
+            conditions.append("t.category_id = ?")
+            params.append(int(category_filter))
+
+        if search_q:
+            conditions.append(
+                "(t.title LIKE ? OR t.ticket_code LIKE ? OR t.location LIKE ?)"
+            )
+            like_q = f"%{search_q}%"
+            params.extend([like_q, like_q, like_q])
+
+        if conditions:
+            query += " WHERE " + " AND ".join(conditions)
+
+        query += " ORDER BY t.updated_at DESC"
+
+        tickets = db.execute(query, params).fetchall()
+
+        output = io.StringIO()
+        writer = csv.writer(output)
+
+        writer.writerow([
+            "Ticket Code", "Title", "Description", "Location",
+            "Priority", "Status", "Category", "Reporter",
+            "Assignee", "Due Date", "Created At", "Updated At"
+        ])
+
+        for ticket in tickets:
+            writer.writerow([
+                ticket["ticket_code"], ticket["title"],
+                ticket["description"], ticket["location"],
+                ticket["priority"], ticket["status"],
+                ticket["category_name"], ticket["reporter_name"],
+                ticket["assignee_name"], ticket["due_date"],
+                ticket["created_at"], ticket["updated_at"]
+            ])
+
+        response = make_response(output.getvalue())
+        response.headers["Content-Disposition"] = (
+            "attachment; filename=campus_tickets.csv"
+        )
+        response.headers["Content-Type"] = "text/csv; charset=utf-8"
+
+        return response
+
     @app.route("/tickets/new", methods=("GET", "POST"))
     @role_required("student", "admin")
     def ticket_new():
         db = get_db()
-        categories = db.execute("SELECT id, name, sla_hours FROM categories ORDER BY name").fetchall()
+        categories = db.execute(
+            "SELECT id, name, sla_hours FROM categories ORDER BY name").fetchall()
 
         if request.method == "POST":
             title = request.form.get("title", "").strip()
@@ -311,27 +403,64 @@ def create_app(test_config=None):
             if not title or not description or not location or priority not in VALID_PRIORITIES or not category_id:
                 flash("Please fill in all required fields.", "danger")
             else:
+                duplicate = db.execute(
+                    """
+                    SELECT id, ticket_code, title, status
+                    FROM tickets
+                    WHERE category_id = ?
+                      AND LOWER(TRIM(location)) = LOWER(TRIM(?))
+                      AND status IN ('Open', 'Assigned', 'In Progress')
+                    LIMIT 1
+                    """,
+                    (int(category_id), location),
+                ).fetchone()
+
+                if duplicate:
+                    flash(
+                        f"Similar issue already exists: {duplicate['ticket_code']} "
+                        f"({duplicate['title']}). Please check the existing ticket "
+                        "before submitting another.",
+                        "warning",
+                    )
+                    return render_template("ticket_new.html", categories=categories)
+
+                photo = request.files.get("photo")
+                image_filename = None
                 photo = request.files.get("photo")
                 image_filename = None
                 if photo and photo.filename:
                     if not is_allowed_image(photo.filename):
-                        flash("Only PNG, JPG, JPEG, or WEBP images are allowed.", "danger")
+                        flash(
+                            "Only PNG, JPG, JPEG, or WEBP images are allowed.", "danger")
                         return render_template("ticket_new.html", categories=categories)
                     safe_name = secure_filename(photo.filename)
                     image_filename = f"{uuid.uuid4().hex[:8]}_{safe_name}"
-                    photo.save(os.path.join(app.config["UPLOAD_FOLDER"], image_filename))
+                    photo.save(os.path.join(
+                        app.config["UPLOAD_FOLDER"], image_filename))
 
                 now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 next_num = (
-                    db.execute("SELECT COALESCE(MAX(id), 0) + 1001 FROM tickets").fetchone()[0]
+                    db.execute(
+                        "SELECT COALESCE(MAX(id), 0) + 1001 FROM tickets").fetchone()[0]
                 )
                 ticket_code = f"CMP-{next_num}"
+                sla_hours = db.execute(
+                    "SELECT sla_hours FROM categories WHERE id = ?",
+                    (int(category_id),)
+                ).fetchone()["sla_hours"]
+
+                due_date = (
+                    datetime.now() + timedelta(hours=sla_hours)
+                ).strftime("%Y-%m-%d %H:%M:%S")
+
                 cur = db.execute(
                     """
                     INSERT INTO tickets (
                         ticket_code, title, description, location, priority,
-                        status, category_id, reporter_id, image_filename, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, 'Open', ?, ?, ?, ?, ?)
+                        status, category_id, reporter_id, image_filename,
+                        due_date, created_at, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, 'Open', ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         ticket_code,
@@ -342,15 +471,17 @@ def create_app(test_config=None):
                         int(category_id),
                         g.user["id"],
                         image_filename,
+                        due_date,
                         now,
                         now,
                     ),
+
                 )
                 ticket_id = cur.lastrowid
                 db.execute(
                     """
-                    INSERT INTO ticket_logs (ticket_id, actor_id, action, old_status, new_status, comment, created_at)
-                    VALUES (?, ?, 'Ticket Created', NULL, 'Open', 'Issue submitted.', ?)
+                    INSERT INTO ticket_logs(ticket_id, actor_id, action, old_status, new_status, comment, created_at)
+                    VALUES(?, ?, 'Ticket Created', NULL, 'Open', 'Issue submitted.', ?)
                     """,
                     (ticket_id, g.user["id"], now),
                 )
@@ -368,10 +499,10 @@ def create_app(test_config=None):
                    r.name AS reporter_name, r.email AS reporter_email,
                    a.name AS assignee_name
             FROM tickets t
-            JOIN categories c ON t.category_id = c.id
-            JOIN users r ON t.reporter_id = r.id
-            LEFT JOIN users a ON t.assignee_id = a.id
-            WHERE t.id = ?
+            JOIN categories c ON t.category_id=c.id
+            JOIN users r ON t.reporter_id=r.id
+            LEFT JOIN users a ON t.assignee_id=a.id
+            WHERE t.id=?
             """,
             (ticket_id,),
         ).fetchone()
@@ -390,8 +521,8 @@ def create_app(test_config=None):
             """
             SELECT l.*, u.name AS actor_name, u.role AS actor_role
             FROM ticket_logs l
-            JOIN users u ON l.actor_id = u.id
-            WHERE l.ticket_id = ?
+            JOIN users u ON l.actor_id=u.id
+            WHERE l.ticket_id=?
             ORDER BY l.created_at ASC, l.id ASC
             """,
             (ticket_id,),
@@ -406,7 +537,17 @@ def create_app(test_config=None):
             ).fetchone()
         )
         technicians = db.execute(
-            "SELECT id, name, department FROM users WHERE role = 'technician' ORDER BY name"
+            """
+    SELECT u.id, u.name, u.department,
+           COUNT(t.id) AS workload
+    FROM users u
+    LEFT JOIN tickets t
+        ON t.assignee_id = u.id
+        AND t.status IN ('Assigned', 'In Progress')
+    WHERE u.role = 'technician'
+    GROUP BY u.id, u.name, u.department
+    ORDER BY u.name
+    """
         ).fetchall()
         return render_template(
             "ticket_detail.html",
@@ -455,8 +596,8 @@ def create_app(test_config=None):
                 )
                 db.execute(
                     """
-                    INSERT INTO ticket_logs (ticket_id, actor_id, action, old_status, new_status, comment, created_at)
-                    VALUES (?, ?, 'Priority Escalated', ?, ?, ?, ?)
+                    INSERT INTO ticket_logs(ticket_id, actor_id, action, old_status, new_status, comment, created_at)
+                    VALUES(?, ?, 'Priority Escalated', ?, ?, ?, ?)
                     """,
                     (
                         ticket_id,
@@ -505,22 +646,23 @@ def create_app(test_config=None):
         db.execute(
             """
             UPDATE tickets
-            SET assignee_id = ?, due_date = ?, status = ?, updated_at = ?
-            WHERE id = ?
+            SET assignee_id=?, due_date=?, status=?, updated_at=?
+            WHERE id=?
             """,
             (tech["id"], due_date, new_status, now, ticket_id),
         )
         db.execute(
             """
-            INSERT INTO ticket_logs (ticket_id, actor_id, action, old_status, new_status, comment, created_at)
-            VALUES (?, ?, 'Ticket Assigned', ?, ?, ?, ?)
+            INSERT INTO ticket_logs(ticket_id, actor_id, action, old_status, new_status, comment, created_at)
+            VALUES(?, ?, 'Ticket Assigned', ?, ?, ?, ?)
             """,
             (
                 ticket_id,
                 g.user["id"],
                 ticket["status"],
                 new_status,
-                f"Assigned to {tech['name']}" + (f" (Due: {due_date})" if due_date else ""),
+                f"Assigned to {tech['name']}" +
+                (f" (Due: {due_date})" if due_date else ""),
                 now,
             ),
         )
@@ -553,7 +695,8 @@ def create_app(test_config=None):
         }
 
         if new_status not in allowed.get(role, {}).get(current, []):
-            flash(f"Transition from {current} to {new_status} is not allowed for your role.", "danger")
+            flash(
+                f"Transition from {current} to {new_status} is not allowed for your role.", "danger")
             return redirect(url_for("ticket_detail", ticket_id=ticket_id))
 
         rating = ticket["rating"]
@@ -576,8 +719,8 @@ def create_app(test_config=None):
         db.execute(
             """
             UPDATE tickets
-            SET status = ?, resolution_notes = ?, rating = ?, updated_at = ?
-            WHERE id = ?
+            SET status=?, resolution_notes=?, rating=?, updated_at=?
+            WHERE id=?
             """,
             (new_status, resolution_notes, rating, now, ticket_id),
         )
@@ -588,8 +731,8 @@ def create_app(test_config=None):
         )
         db.execute(
             """
-            INSERT INTO ticket_logs (ticket_id, actor_id, action, old_status, new_status, comment, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO ticket_logs(ticket_id, actor_id, action, old_status, new_status, comment, created_at)
+            VALUES(?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 ticket_id,
@@ -618,12 +761,14 @@ def create_app(test_config=None):
         db = get_db()
         db.execute(
             """
-            INSERT INTO ticket_logs (ticket_id, actor_id, action, old_status, new_status, comment, created_at)
-            VALUES (?, ?, 'Comment Added', ?, ?, ?, ?)
+            INSERT INTO ticket_logs(ticket_id, actor_id, action, old_status, new_status, comment, created_at)
+            VALUES(?, ?, 'Comment Added', ?, ?, ?, ?)
             """,
-            (ticket_id, g.user["id"], ticket["status"], ticket["status"], comment, now),
+            (ticket_id, g.user["id"], ticket["status"],
+             ticket["status"], comment, now),
         )
-        db.execute("UPDATE tickets SET updated_at = ? WHERE id = ?", (now, ticket_id))
+        db.execute("UPDATE tickets SET updated_at = ? WHERE id = ?",
+                   (now, ticket_id))
         db.commit()
         flash("Comment added.", "success")
         return redirect(url_for("ticket_detail", ticket_id=ticket_id))
@@ -650,7 +795,8 @@ def create_app(test_config=None):
             top_voted=get_top_voted_tickets(db, limit=5),
             tech_ratings=get_technician_ratings(db),
             total_tickets=sum(r["ticket_count"] for r in by_status),
-            max_category_count=max([r["ticket_count"] for r in by_category] or [1]) or 1,
+            max_category_count=max([r["ticket_count"]
+                                   for r in by_category] or [1]) or 1,
         )
 
     @app.route("/activity")
@@ -663,7 +809,8 @@ def create_app(test_config=None):
     @login_required
     def help_page():
         db = get_db()
-        categories = db.execute("SELECT name, sla_hours FROM categories ORDER BY name").fetchall()
+        categories = db.execute(
+            "SELECT name, sla_hours FROM categories ORDER BY name").fetchall()
         return render_template(
             "help.html",
             categories=categories,
@@ -677,9 +824,9 @@ def create_app(test_config=None):
             """
             SELECT t.ticket_code, t.title, t.location, t.priority, t.status,
                    c.name AS category, t.created_at, t.updated_at,
-                   (SELECT COUNT(*) FROM ticket_votes v WHERE v.ticket_id = t.id) AS votes
+                   (SELECT COUNT(*) FROM ticket_votes v WHERE v.ticket_id=t.id) AS votes
             FROM tickets t
-            JOIN categories c ON t.category_id = c.id
+            JOIN categories c ON t.category_id=c.id
             ORDER BY t.id DESC
             """
         ).fetchall()
