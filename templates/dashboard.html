@@ -12,7 +12,7 @@
     <p style="color: var(--muted); font-size: 0.9rem;">{{ g.user['department'] }}</p>
   </div>
   {% if g.user['role'] in ('student', 'admin') %}
-    <a href="{{ url_for('ticket_new') }}" class="btn">+ Report New Issue</a>
+  <a href="{{ url_for('ticket_new') }}" class="btn">+ Report New Issue</a>
   {% endif %}
 </div>
 
@@ -42,37 +42,49 @@
 <div class="card">
   {% if g.user['role'] == 'student' %}
   <div style="display: flex; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap;">
-    <a href="{{ url_for('dashboard', tab='all') }}" class="btn btn-sm {% if tab == 'all' or not tab %}{% else %}btn-secondary{% endif %}">All Campus Issues</a>
-    <a href="{{ url_for('dashboard', tab='mine') }}" class="btn btn-sm {% if tab == 'mine' %}{% else %}btn-secondary{% endif %}">My Reported Issues</a>
-    <a href="{{ url_for('dashboard', tab='voted') }}" class="btn btn-sm {% if tab == 'voted' %}{% else %}btn-secondary{% endif %}">My Voted Issues</a>
+    <a href="{{ url_for('dashboard', tab='all') }}"
+      class="btn btn-sm {% if tab == 'all' or not tab %}{% else %}btn-secondary{% endif %}">All Campus Issues</a>
+    <a href="{{ url_for('dashboard', tab='mine') }}"
+      class="btn btn-sm {% if tab == 'mine' %}{% else %}btn-secondary{% endif %}">My Reported Issues</a>
+    <a href="{{ url_for('dashboard', tab='voted') }}"
+      class="btn btn-sm {% if tab == 'voted' %}{% else %}btn-secondary{% endif %}">My Voted Issues</a>
   </div>
   {% endif %}
 
   <form method="get" class="filter-bar">
     {% if g.user['role'] == 'student' and tab %}
-      <input type="hidden" name="tab" value="{{ tab }}" />
+    <input type="hidden" name="tab" value="{{ tab }}" />
     {% endif %}
-    <input class="form-control" type="text" name="q" value="{{ filters['q'] }}" placeholder="Search code, title, location..." />
+    <input class="form-control" type="text" name="q" value="{{ filters['q'] }}"
+      placeholder="Search code, title, location..." />
     <select class="form-control" name="status">
       <option value="">All Statuses</option>
       {% for st in ['Open', 'Assigned', 'In Progress', 'Resolved', 'Closed'] %}
-        <option value="{{ st }}" {% if filters['status'] == st %}selected{% endif %}>{{ st }}</option>
+      <option value="{{ st }}" {% if filters['status']==st %}selected{% endif %}>{{ st }}</option>
       {% endfor %}
     </select>
     <select class="form-control" name="priority">
       <option value="">All Priorities</option>
       {% for p in ['High', 'Medium', 'Low'] %}
-        <option value="{{ p }}" {% if filters['priority'] == p %}selected{% endif %}>{{ p }}</option>
+      <option value="{{ p }}" {% if filters['priority']==p %}selected{% endif %}>{{ p }}</option>
       {% endfor %}
     </select>
     <select class="form-control" name="category">
       <option value="">All Categories</option>
       {% for c in categories %}
-        <option value="{{ c['id'] }}" {% if filters['category'] == c['id']|string %}selected{% endif %}>{{ c['name'] }}</option>
+      <option value="{{ c['id'] }}" {% if filters['category']==c['id']|string %}selected{% endif %}>{{ c['name'] }}
+      </option>
       {% endfor %}
     </select>
     <button type="submit" class="btn btn-secondary">Filter</button>
     <a href="{{ url_for('dashboard') }}" class="btn btn-secondary">Reset</a>
+    {% if g.user['role'] == 'admin' %}
+    <a href="{{ url_for('export_tickets',
+    status=filters['status'],
+    priority=filters['priority'],
+    category=filters['category'],
+    q=filters['q']) }}" class="btn btn-primary">Export CSV</a>
+    {% endif %}
   </form>
 
   {% if tickets %}
@@ -104,13 +116,14 @@
           <td><span class="priority-{{ t['priority']|lower }}">{{ t['priority'] }}</span></td>
           <td>
             {% if g.user['role'] == 'student' and t['status'] != 'Closed' %}
-              <form method="post" action="{{ url_for('ticket_vote', ticket_id=t['id']) }}" style="display: inline;">
-                <button type="submit" class="btn btn-sm {% if t['user_voted'] %}btn-success{% else %}btn-secondary{% endif %}">
-                  ▲ {{ t['vote_count'] }}{% if t['user_voted'] %} Voted{% endif %}
-                </button>
-              </form>
+            <form method="post" action="{{ url_for('ticket_vote', ticket_id=t['id']) }}" style="display: inline;">
+              <button type="submit"
+                class="btn btn-sm {% if t['user_voted'] %}btn-success{% else %}btn-secondary{% endif %}">
+                ▲ {{ t['vote_count'] }}{% if t['user_voted'] %} Voted{% endif %}
+              </button>
+            </form>
             {% else %}
-              ▲ {{ t['vote_count'] }}
+            ▲ {{ t['vote_count'] }}
             {% endif %}
           </td>
           <td>
@@ -119,24 +132,25 @@
           <td>{{ t['assignee_name'] or 'Unassigned' }}</td>
           <td>
             {% if t['due_date'] %}
-              {{ t['due_date'] }}
-              {% if t['due_date'] < today_str and t['status'] not in ('Resolved', 'Closed') %}
-                <div class="overdue-tag">OVERDUE</div>
-              {% endif %}
-            {% else %}
-              —
-            {% endif %}
-          </td>
-          <td>
-            <a href="{{ url_for('ticket_detail', ticket_id=t['id']) }}" class="btn btn-sm btn-secondary">View</a>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
+            {{ t['due_date'] }}
+            {% if t['due_date'] < now_str and t['status'] not in ('Resolved', 'Closed' ) %} <div class="overdue-tag">
+              OVERDUE
   </div>
-  {% else %}
-    <p style="color: var(--muted); padding: 1rem 0;">No tickets match the current filter.</p>
   {% endif %}
+  {% else %}
+  —
+  {% endif %}
+  </td>
+  <td>
+    <a href="{{ url_for('ticket_detail', ticket_id=t['id']) }}" class="btn btn-sm btn-secondary">View</a>
+  </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+  </table>
+</div>
+{% else %}
+<p style="color: var(--muted); padding: 1rem 0;">No tickets match the current filter.</p>
+{% endif %}
 </div>
 {% endblock %}
