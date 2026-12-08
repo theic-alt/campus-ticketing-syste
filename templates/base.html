@@ -4,13 +4,24 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{% block title %}CampusFix — Maintenance Ticketing{% endblock %}</title>
+  <script>
+    /* Apply the saved theme before first paint to avoid a flash of the wrong theme. */
+    (function () {
+      var theme = null;
+      try { theme = localStorage.getItem('theme'); } catch (e) {}
+      if (theme !== 'dark' && theme !== 'light') {
+        theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+      }
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
 </head>
 <body>
   <nav class="navbar">
     <a class="brand" href="{{ url_for('index') }}">CampusFix Ticketing</a>
     {% if g.user %}
-    <div class="nav-links">
+    <div class="nav-links" id="nav-links">
       <a href="{{ url_for('dashboard') }}">Dashboard</a>
       {% if g.user['role'] in ('student', 'admin') %}
         <a href="{{ url_for('ticket_new') }}">+ Report Issue</a>
@@ -27,18 +38,74 @@
       <a href="{{ url_for('logout') }}">Logout</a>
     </div>
     {% endif %}
+    <div class="nav-actions">
+      <button type="button" class="icon-btn" id="theme-toggle" aria-pressed="false"
+        aria-label="Toggle dark mode">🌙 Dark</button>
+      {% if g.user %}
+      <button type="button" class="icon-btn menu-toggle" id="menu-toggle" aria-label="Toggle menu"
+        aria-controls="nav-links" aria-expanded="false">☰</button>
+      {% endif %}
+    </div>
   </nav>
 
   <main class="container">
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
         {% for category, message in messages %}
-          <div class="flash flash-{{ category }}">{{ message }}</div>
+          <div class="flash flash-{{ category }}" role="alert">
+            <span>{{ message }}</span>
+            <button type="button" class="flash-close" aria-label="Dismiss message">&times;</button>
+          </div>
         {% endfor %}
       {% endif %}
     {% endwith %}
 
     {% block content %}{% endblock %}
   </main>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+
+      /* Dark / light toggle (persisted in localStorage) */
+      var themeBtn = document.getElementById('theme-toggle');
+      function syncThemeButton() {
+        if (!themeBtn) return;
+        var dark = root.getAttribute('data-theme') === 'dark';
+        themeBtn.textContent = dark ? '☀️ Light' : '🌙 Dark';
+        themeBtn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+      }
+      syncThemeButton();
+      if (themeBtn) {
+        themeBtn.addEventListener('click', function () {
+          var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem('theme', next); } catch (e) {}
+          syncThemeButton();
+        });
+      }
+
+      /* Mobile menu */
+      var menuBtn = document.getElementById('menu-toggle');
+      var navLinks = document.getElementById('nav-links');
+      if (menuBtn && navLinks) {
+        menuBtn.addEventListener('click', function () {
+          var open = navLinks.classList.toggle('open');
+          menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+      }
+
+      /* Dismissible flash alerts */
+      document.addEventListener('click', function (event) {
+        var btn = event.target.closest('.flash-close');
+        if (!btn) return;
+        var flash = btn.closest('.flash');
+        if (!flash) return;
+        flash.classList.add('is-hiding');
+        setTimeout(function () { flash.remove(); }, 200);
+      });
+    })();
+  </script>
+  {% block scripts %}{% endblock %}
 </body>
 </html>
