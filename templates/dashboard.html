@@ -2,6 +2,16 @@
 {% block title %}Dashboard — CampusFix{% endblock %}
 
 {% block content %}
+{# Builds a dashboard URL that keeps the current search, filters and tab. #}
+{% macro dash_url(st=none, srt=none) -%}
+{{ url_for('dashboard',
+           tab=(tab if tab and tab != 'all' else none),
+           q=(filters['q'] or none),
+           priority=(filters['priority'] or none),
+           category=(filters['category'] or none),
+           status=st,
+           sort=srt) }}
+{%- endmacro %}
 <div class="card-header">
   <div>
     <h2>
@@ -51,7 +61,28 @@
   </div>
   {% endif %}
 
+  <div class="chip-row" aria-label="Sort tickets">
+    <span class="chip-label">Sort by</span>
+    {% for key, label in [('votes', 'Most Voted'), ('newest', 'Newest'), ('priority', 'Priority')] %}
+    <a href="{{ dash_url(st=(filters['status'] or none), srt=key) }}"
+      class="chip {% if sort == key %}active{% endif %}"
+      {% if sort == key %}aria-current="true"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </div>
+
+  <div class="chip-row" aria-label="Filter by status">
+    <span class="chip-label">Status</span>
+    <a href="{{ dash_url(st=none, srt=sort) }}"
+      class="chip {% if not filters['status'] %}active{% endif %}">All</a>
+    {% for st in ['Open', 'Assigned', 'In Progress', 'Resolved', 'Closed'] %}
+    <a href="{{ dash_url(st=st, srt=sort) }}"
+      class="chip {% if filters['status'] == st %}active{% endif %}"
+      {% if filters['status'] == st %}aria-current="true"{% endif %}>{{ st }}</a>
+    {% endfor %}
+  </div>
+
   <form method="get" class="filter-bar">
+    <input type="hidden" name="sort" value="{{ sort }}" />
     {% if g.user['role'] == 'student' and tab %}
     <input type="hidden" name="tab" value="{{ tab }}" />
     {% endif %}

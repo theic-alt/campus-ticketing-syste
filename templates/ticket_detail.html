@@ -2,6 +2,11 @@
 {% block title %}{{ ticket['ticket_code'] }} — CampusFix{% endblock %}
 
 {% block content %}
+<div class="print-only">
+  <strong>CampusFix Ticketing</strong> — Ticket Report<br />
+  <small>Printed on <span id="print-date"></span></small>
+</div>
+
 <div class="card-header">
   <div>
     <h2>{{ ticket['ticket_code'] }}: {{ ticket['title'] }}</h2>
@@ -9,7 +14,10 @@
       Reported by {{ ticket['reporter_name'] }} on {{ ticket['created_at'] }}
     </p>
   </div>
-  <a href="{{ url_for('dashboard') }}" class="btn btn-secondary btn-sm">Back to Dashboard</a>
+  <div class="header-actions no-print">
+    <a href="{{ url_for('dashboard') }}" class="btn btn-secondary btn-sm">Back to Dashboard</a>
+    <button type="button" class="btn btn-sm" onclick="window.print()">🖨 Print Ticket</button>
+  </div>
 </div>
 
 <div class="grid-2">
@@ -87,7 +95,7 @@
       </div>
       {% endfor %}
 
-      <form method="post" action="{{ url_for('ticket_comment', ticket_id=ticket['id']) }}" style="margin-top: 1rem;">
+      <form method="post" class="no-print" action="{{ url_for('ticket_comment', ticket_id=ticket['id']) }}" style="margin-top: 1rem;">
         <div class="form-group">
           <label for="comment">Add Comment</label>
           <textarea class="form-control" id="comment" name="comment" rows="2" required
@@ -98,7 +106,7 @@
     </div>
   </div>
 
-  <div>
+  <div class="no-print">
     {% if g.user['role'] == 'admin' and ticket['status'] != 'Closed' %}
     <div class="card">
       <h3 style="margin-bottom: 0.75rem;">Assign Technician</h3>
@@ -198,4 +206,13 @@
     {% endif %}
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    var el = document.getElementById('print-date');
+    if (el) el.textContent = new Date().toLocaleString();
+  })();
+</script>
 {% endblock %}
